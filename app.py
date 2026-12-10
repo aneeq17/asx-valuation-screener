@@ -292,6 +292,91 @@ def sensitivity_table(stock, info, base_wacc_pct, base_growth_pct):
         return table,wacc_r,growth_r
     except: return None,None,None
 
+# ══════════════════════════════════════════════════════════════════════════════
+# DATA LAYER: Yahoo's quote-summary endpoint ("info") often blocks cloud
+# servers, so fill any missing fields from statements and price history.
+# ══════════════════════════════════════════════════════════════════════════════
+KNOWN_SECTORS = {
+    "CBA.AX":"Financial Services","NAB.AX":"Financial Services","WBC.AX":"Financial Services",
+    "ANZ.AX":"Financial Services","MQG.AX":"Financial Services","SUN.AX":"Financial Services",
+    "QBE.AX":"Financial Services","IAG.AX":"Financial Services",
+    "BHP.AX":"Basic Materials","RIO.AX":"Basic Materials","FMG.AX":"Basic Materials",
+    "S32.AX":"Basic Materials","NST.AX":"Basic Materials","EVN.AX":"Basic Materials",
+    "AMC.AX":"Consumer Cyclical","WES.AX":"Consumer Cyclical","JBH.AX":"Consumer Cyclical",
+    "ALL.AX":"Consumer Cyclical","WOW.AX":"Consumer Defensive","COL.AX":"Consumer Defensive",
+    "QAN.AX":"Industrials","CSL.AX":"Healthcare","REA.AX":"Communication Services",
+    "SEK.AX":"Communication Services","TLS.AX":"Communication Services",
+    "ORG.AX":"Utilities","AGL.AX":"Utilities","WDS.AX":"Energy","STO.AX":"Energy",
+}
+
+def _row(df, labels):
+    try:
+        for l in labels:
+            if l in df.index:
+                v = df.loc[l].dropna()
+                if len(v): return float(v.iloc[0])
+    except Exception: pass
+    return None
+
+def _beta_from_history(ticker_symbol):
+    try:
+        px = yf.download([ticker_symbol,"^AXJO"], period="2y", interval="1wk",
+                         auto_adjust=True, progress=False)["Close"].dropna()
+        r = px.pct_change().dropna()
+        b = r[ticker_symbol].cov(r["^AXJO"]) / r["^AXJO"].var()
+        return float(b) if np.isfinite(b) else None
+    except Exception: return None
+
+def get_info(stock, ticker_symbol):
+    try: info = dict(stock.info or {})
+    except Exception: info = {}
+    if not (info.get("currentPrice") or info.get("regularMarketPrice")):
+        try:
+            h = stock.history(period="1y", auto_adjust=False)
+            if not h.empty:
+                info["currentPrice"]     = float(h["Close"].iloc[-1])
+                info["fiftyTwoWeekHigh"] = float(h["High"].max())
+                info["fiftyTwoWeekLow"]  = float(h["Low"].min())
+        except Exception: pass
+    try: fin = stock.financials
+    except Exception: fin = pd.DataFrame()
+    try: bs = stock.balance_sheet
+    except Exception: bs = pd.DataFrame()
+    if not info.get("sharesOutstanding"):
+        sh = None
+        try: sh = stock.fast_info.get("shares")
+        except Exception: pass
+        sh = sh or _row(bs, ["Ordinary Shares Number","Share Issued"])
+        if sh: info["sharesOutstanding"] = sh
+    price, shares = info.get("currentPrice"), info.get("sharesOutstanding")
+    if not info.get("marketCap") and price and shares:
+        info["marketCap"] = price*shares
+    if info.get("totalDebt") is None:
+        v = _row(bs, ["Total Debt"]);  info["totalDebt"] = v if v is not None else 0
+    if info.get("totalCash") is None:
+        v = _row(bs, ["Cash And Cash Equivalents",
+                      "Cash Cash Equivalents And Short Term Investments"])
+        info["totalCash"] = v if v is not None else 0
+    if not info.get("interestExpense"):
+        v = _row(fin, ["Interest Expense","Interest Expense Non Operating"])
+        if v: info["interestExpense"] = v
+    if not info.get("ebitda"):
+        v = _row(fin, ["EBITDA","Normalized EBITDA"])
+        if v: info["ebitda"] = v
+    if not info.get("bookValue") and shares:
+        eq = _row(bs, ["Stockholders Equity","Common Stock Equity"])
+        if eq: info["bookValue"] = eq/shares
+    if not info.get("sector") and ticker_symbol in KNOWN_SECTORS:
+        info["sector"] = KNOWN_SECTORS[ticker_symbol]
+    if not info.get("beta"):
+        b = _beta_from_history(ticker_symbol)
+        if b: info["beta"] = round(b,2)
+    if not info.get("shortName"): info["shortName"] = ticker_symbol
+    if price and not info.get("trailingPE"):
+        ni = _row(fin, ["Net Income","Net Income Common Stockholders"])
+        if ni and ni>0 and shares: info["trailingPE"] = price/(ni/shares)
+    return info
+
 @st.cache_data(ttl=900)  # cache for 15 minutes
 def value_stock_cached(ticker_symbol, rf_rate, erp, terminal_g):
     global RISK_FREE_RATE, EQUITY_RISK_PREM, TERMINAL_GROWTH
@@ -300,7 +385,7 @@ def value_stock_cached(ticker_symbol, rf_rate, erp, terminal_g):
     TERMINAL_GROWTH  = terminal_g
     try:
         stock = yf.Ticker(ticker_symbol)
-        info  = stock.info
+        info  = get_info(stock, ticker_symbol)
         if not info: return None,"No data"
 
         price = info.get("currentPrice") or info.get("regularMarketPrice") or 0
