@@ -175,16 +175,18 @@ def get_fcf(stock):
 def get_3yr_cagr(stock, info):
     try:
         fin = stock.financials
-        if fin.empty: raise ValueError()
-        for label in ["Total Revenue","Revenue"]:
+        if fin is None or fin.empty: fin = stock.income_stmt
+        if fin is None or fin.empty: raise ValueError("no income statement")
+        for label in ["Total Revenue","Revenue","Operating Revenue"]:
             if label in fin.index:
                 rev = fin.loc[label].dropna()
                 n   = min(len(rev)-1, 3)
                 if n<1: raise ValueError()
                 cagr = (rev.iloc[0]/rev.iloc[n])**(1/n)-1
                 return max(-0.05,min(cagr,0.25)),n
-        raise ValueError()
-    except:
+        raise ValueError(f"no revenue row in {list(fin.index)[:15]}")
+    except Exception as e:
+        print(f"CAGR fallback for {getattr(stock,'ticker','?')}: {e!r}")
         fb = info.get("revenueGrowth") or info.get("earningsGrowth") or 0.05
         try:
             if np.isnan(fb): fb=0.05
@@ -371,6 +373,14 @@ def get_info(stock, ticker_symbol):
     if not info.get("beta"):
         b = _beta_from_history(ticker_symbol)
         if b: info["beta"] = round(b,2)
+    if not info.get("dividendYield") and price:
+        try:
+            dv = stock.dividends
+            if len(dv):
+                dv.index = pd.to_datetime(dv.index).tz_localize(None)
+                last12 = dv[dv.index > pd.Timestamp.now() - pd.Timedelta(days=365)].sum()
+                if last12 > 0: info["dividendYield"] = float(last12/price)
+        except Exception: pass
     if not info.get("shortName"): info["shortName"] = ticker_symbol
     if price and not info.get("trailingPE"):
         ni = _row(fin, ["Net Income","Net Income Common Stockholders"])
@@ -741,7 +751,8 @@ if mode == "Single Stock":
             except:
                 return ""
 
-        styled = df_sens.style.map(colour_cell)
+        styled = df_sens.style.map(colour_cell).format(
+            lambda x: f"${x:,.2f}" if isinstance(x,(int,float)) else x)
         st.dataframe(styled, use_container_width=True)
 
     # ── Price chart ───────────────────────────────────────────────────────────
@@ -751,15 +762,10 @@ if mode == "Single Stock":
         import datetime
         end = datetime.datetime.today()
         start = end - datetime.timedelta(days=365)
-        hist = yf.download(
-            r["ticker"],
-            start=start.strftime("%Y-%m-%d"),
-            end=end.strftime("%Y-%m-%d"),
-            progress=False
-        )
+        hist = yf.Ticker(r["ticker"]).history(period="1y", auto_adjust=False)
         if not hist.empty:
-            chart_df = hist[["Close"]].copy()
-            chart_df.columns = ["Price ($)"]
+            chart_df = hist[["Close"]].rename(columns={"Close":"Price ($)"})
+            chart_df.index = pd.to_datetime(chart_df.index).tz_localize(None)
             st.line_chart(chart_df)
         else:
             st.info("Price history unavailable")
