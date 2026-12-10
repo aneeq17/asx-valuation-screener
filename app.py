@@ -115,7 +115,7 @@ st.markdown("""
 # ══════════════════════════════════════════════════════════════════════════════
 # MACRO INPUTS
 # ══════════════════════════════════════════════════════════════════════════════
-RISK_FREE_RATE   = 0.044
+RISK_FREE_RATE   = 0.0475
 EQUITY_RISK_PREM = 0.055
 TAX_RATE         = 0.30
 TERMINAL_GROWTH  = 0.025
@@ -151,9 +151,38 @@ def calculate_wacc(info):
     if total_cap==0: return None
     return (market_cap/total_cap*ke)+(total_debt/total_cap*kd_at)
 
+def _first_ok(stock, names):
+    for n in names:
+        try:
+            df = getattr(stock, n)
+            if df is not None and not df.empty: return df
+        except Exception: pass
+    return pd.DataFrame()
+
+def latest_statements(stock):
+    """Most recent financials: trailing-12-month income and cash flow where
+    Yahoo has them (else latest annual), and the newest balance sheet."""
+    if getattr(stock, "_latest", None) is not None: return stock._latest
+    inc_ttm = _first_ok(stock, ["ttm_income_stmt"])
+    inc_ann = _first_ok(stock, ["income_stmt","financials"])
+    cf      = _first_ok(stock, ["ttm_cashflow","cashflow"])
+    bs_q    = _first_ok(stock, ["quarterly_balance_sheet"])
+    bs_a    = _first_ok(stock, ["balance_sheet"])
+    def newest(df):
+        try: return pd.to_datetime(df.columns).max()
+        except Exception: return pd.NaT
+    bs = bs_q if (not bs_q.empty and (bs_a.empty or newest(bs_q) >= newest(bs_a))) else bs_a
+    dates = [d for d in (newest(inc_ttm), newest(cf), newest(bs)) if pd.notna(d)]
+    out = {"inc_ttm": inc_ttm, "inc_ann": inc_ann, "cf": cf, "bs": bs,
+           "asof": max(dates).strftime("%d %b %Y") if dates else None,
+           "ttm": not inc_ttm.empty}
+    try: stock._latest = out
+    except Exception: pass
+    return out
+
 def get_fcf(stock):
     try:
-        cf = stock.cashflow
+        cf = latest_statements(stock)["cf"]
         if cf.empty: return None
         op_labels  = ["Operating Cash Flow",
                       "Cash Flow From Continuing Operating Activities",
@@ -372,16 +401,19 @@ def get_info(stock, ticker_symbol):
                 info["fiftyTwoWeekHigh"] = float(h["Close"].max())
                 info["fiftyTwoWeekLow"]  = float(h["Close"].min())
         except Exception: pass
-    try: fin = stock.financials
-    except Exception: fin = pd.DataFrame()
-    try: bs = stock.balance_sheet
-    except Exception: bs = pd.DataFrame()
+    L   = latest_statements(stock)
+    bs  = L["bs"]
+    fin = L["inc_ttm"] if not L["inc_ttm"].empty else L["inc_ann"]
+    ann = L["inc_ann"]
+    info["_fin_asof"] = L["asof"]
+    info["_fin_ttm"]  = L["ttm"]
     if not info.get("sharesOutstanding"):
         sh = None
         try: sh = stock.fast_info.get("shares")
         except Exception: pass
         sh = sh or _row(bs, ["Ordinary Shares Number","Share Issued"])
         sh = sh or _row(fin, ["Diluted Average Shares","Basic Average Shares"])
+        sh = sh or _row(ann, ["Diluted Average Shares","Basic Average Shares"])
         if sh: info["sharesOutstanding"] = sh
     price, shares = info.get("currentPrice"), info.get("sharesOutstanding")
     if not info.get("marketCap") and price and shares:
@@ -496,6 +528,8 @@ def value_stock_cached(ticker_symbol, rf_rate, erp, terminal_g):
             "dividend_yield": info.get("dividendYield"),
             "52w_high":       info.get("fiftyTwoWeekHigh"),
             "52w_low":        info.get("fiftyTwoWeekLow"),
+            "fin_asof":       info.get("_fin_asof"),
+            "fin_ttm":        info.get("_fin_ttm"),
             "beta":           info.get("beta"),
             "sens_table":     sens,
             "wacc_range":     wr,
@@ -596,7 +630,9 @@ with st.sidebar:
     st.markdown("---")
     st.markdown("### ⚙️ Model Assumptions")
     rf   = st.number_input("Risk-Free Rate (%)",
-                            value=4.4, step=0.1, format="%.1f") / 100
+                            value=4.75, step=0.05, format="%.2f",
+                            help="Default: Australian 10-year government bond yield, "
+                                 "4.75% on 10 Dec 2026.") / 100
     erp  = st.number_input("Equity Risk Premium (%)",
                             value=5.5, step=0.1, format="%.1f") / 100
     tg   = st.number_input("Terminal Growth Rate (%)",
@@ -711,6 +747,14 @@ if mode == "Single Stock":
     # ── Method breakdown ──────────────────────────────────────────────────────
     st.markdown("<p class='section-header'>Valuation Methods</p>",
                 unsafe_allow_html=True)
+    if r.get("fin_asof"):
+        basis = "trailing 12 months" if r.get("fin_ttm") else "latest annual report"
+        st.caption(f"Financials: {basis}, latest period ending {r['fin_asof']}. "
+                   "Share price: latest close.")
+    st.caption("Signals are mechanical: BUY/SELL means the blended fair value is more "
+               "than 15% above/below the price. With long-term rates near 15-year highs "
+               "the model leans towards SELL, so treat signals as a starting point for "
+               "research, not a recommendation.")
 
     method_cols = st.columns(len(r["method_details"]))
     for col, (name, fv, detail) in zip(method_cols, r["method_details"]):
@@ -893,6 +937,9 @@ else:
                                   "Upside (%)": "{:+.1f}%", "Analyst ($)": "${:,.2f}"},
                                  na_rep="–"))
 
+            st.caption("Signals are mechanical (±15% from blended fair value) and lean "
+                       "towards SELL while long-term rates are high. Financials use "
+                       "trailing 12 months where Yahoo has them, else the latest annual report.")
             st.dataframe(styled_df, height=600, hide_index=True)
 
 # ══════════════════════════════════════════════════════════════════════════════
