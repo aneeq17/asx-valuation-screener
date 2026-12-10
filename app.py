@@ -311,6 +311,38 @@ KNOWN_SECTORS = {
     "ORG.AX":"Utilities","AGL.AX":"Utilities","WDS.AX":"Energy","STO.AX":"Energy",
 }
 
+KNOWN_NAMES = {
+    "CBA.AX": "Commonwealth Bank",
+    "NAB.AX": "National Australia Bank",
+    "WBC.AX": "Westpac Banking",
+    "ANZ.AX": "ANZ Group",
+    "MQG.AX": "Macquarie Group",
+    "SUN.AX": "Suncorp Group",
+    "QBE.AX": "QBE Insurance",
+    "IAG.AX": "Insurance Australia Group",
+    "BHP.AX": "BHP Group",
+    "RIO.AX": "Rio Tinto",
+    "FMG.AX": "Fortescue Metals",
+    "S32.AX": "South32",
+    "WES.AX": "Wesfarmers",
+    "WOW.AX": "Woolworths Group",
+    "COL.AX": "Coles Group",
+    "JBH.AX": "JB Hi-Fi",
+    "QAN.AX": "Qantas Airways",
+    "CSL.AX": "CSL Limited",
+    "REA.AX": "REA Group",
+    "SEK.AX": "Seek Limited",
+    "TLS.AX": "Telstra",
+    "ORG.AX": "Origin Energy",
+    "AMC.AX": "Amcor",
+    "AGL.AX": "AGL Energy",
+    "ALL.AX": "Aristocrat Leisure",
+    "WDS.AX": "Woodside Energy",
+    "STO.AX": "Santos",
+    "NST.AX": "Northern Star Resources",
+    "EVN.AX": "Evolution Mining",
+}
+
 def _row(df, labels):
     try:
         for l in labels:
@@ -381,7 +413,8 @@ def get_info(stock, ticker_symbol):
                 last12 = dv[dv.index > pd.Timestamp.now() - pd.Timedelta(days=365)].sum()
                 if last12 > 0: info["dividendYield"] = float(last12/price)
         except Exception: pass
-    if not info.get("shortName"): info["shortName"] = ticker_symbol
+    if not info.get("shortName"):
+        info["shortName"] = KNOWN_NAMES.get(ticker_symbol, ticker_symbol)
     if price and not info.get("trailingPE"):
         ni = _row(fin, ["Net Income","Net Income Common Stockholders"])
         if ni and ni>0 and shares: info["trailingPE"] = price/(ni/shares)
@@ -823,7 +856,7 @@ else:
                     "Fair Value ($)":r["blended_fv"],
                     "Upside (%)":   r["upside_pct"],
                     "Signal":       r["signal"],
-                    "Analyst ($)":  r["analyst_target"] or "N/A",
+                    "Analyst ($)":  r["analyst_target"],
                     "Method":       " + ".join(
                         [n for n,_,_ in r["method_details"]]
                     ),
@@ -848,8 +881,8 @@ else:
                 except: return ""
 
             styled_df = (df.style
-                         .applymap(colour_signal,  subset=["Signal"])
-                         .applymap(colour_upside,  subset=["Upside (%)"]))
+                         .map(colour_signal,  subset=["Signal"])
+                         .map(colour_upside,  subset=["Upside (%)"]))
 
             st.dataframe(styled_df, height=600)
 
