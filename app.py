@@ -777,7 +777,10 @@ if mode == "Single Stock":
             st.info("Price history unavailable")
     except Exception as e:
         print(f"Price chart error for {r['ticker']}: {e!r}")
-        st.info(f"Price history unavailable ({type(e).__name__})")
+        import traceback
+        tb = traceback.format_exc().strip().splitlines()
+        st.info(f"Price history unavailable ({type(e).__name__}: {e})")
+        st.caption(" | ".join(tb[-4:]))
 
 # ══════════════════════════════════════════════════════════════════════════════
 # FULL SCREENER MODE
