@@ -2,7 +2,7 @@
 
 A Streamlit app that estimates a fair value for ASX-listed stocks and compares it with the current share price.
 
-**Live app:** _link coming soon_
+**Live app:** https://asx-valuation-screener-fhdyyjedou69fhchwtvgrj.streamlit.app/
 
 ## What it does
 
@@ -29,6 +29,7 @@ Different businesses need different methods, so the app picks based on what the 
 ## Limitations
 
 - Data comes from Yahoo Finance through `yfinance`. It can be missing or out of date for smaller companies.
+- Yahoo often blocks its quote-summary data for cloud servers, so the app falls back to financial statements and price history: beta is estimated from two years of weekly returns against the ASX 200, and dividend yield from the last 12 months of payouts. Westpac (WBC) currently can't be valued because Yahoo's data for it is incomplete.
 - The sector multiples and Big 4 premium are fixed assumptions, not live market data.
 - It's a screening tool to point out stocks worth a closer look. It isn't investment advice.
 
