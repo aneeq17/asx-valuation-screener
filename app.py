@@ -381,6 +381,7 @@ def get_info(stock, ticker_symbol):
         try: sh = stock.fast_info.get("shares")
         except Exception: pass
         sh = sh or _row(bs, ["Ordinary Shares Number","Share Issued"])
+        sh = sh or _row(fin, ["Diluted Average Shares","Basic Average Shares"])
         if sh: info["sharesOutstanding"] = sh
     price, shares = info.get("currentPrice"), info.get("sharesOutstanding")
     if not info.get("marketCap") and price and shares:
@@ -397,9 +398,14 @@ def get_info(stock, ticker_symbol):
     if not info.get("ebitda"):
         v = _row(fin, ["EBITDA","Normalized EBITDA"])
         if v: info["ebitda"] = v
-    if not info.get("bookValue") and shares:
-        eq = _row(bs, ["Stockholders Equity","Common Stock Equity"])
-        if eq: info["bookValue"] = eq/shares
+    eq = _row(bs, ["Stockholders Equity","Common Stock Equity",
+                   "Total Equity Gross Minority Interest"])
+    if not info.get("bookValue") and shares and eq:
+        info["bookValue"] = eq/shares
+    if not info.get("returnOnEquity") and eq and eq > 0:
+        ni = _row(fin, ["Net Income","Net Income Common Stockholders",
+                        "Net Income From Continuing Operation Net Minority Interest"])
+        if ni: info["returnOnEquity"] = ni/eq
     if not info.get("sector") and ticker_symbol in KNOWN_SECTORS:
         info["sector"] = KNOWN_SECTORS[ticker_symbol]
     if not info.get("beta"):
@@ -882,9 +888,12 @@ else:
 
             styled_df = (df.style
                          .map(colour_signal,  subset=["Signal"])
-                         .map(colour_upside,  subset=["Upside (%)"]))
+                         .map(colour_upside,  subset=["Upside (%)"])
+                         .format({"Price ($)": "${:,.2f}", "Fair Value ($)": "${:,.2f}",
+                                  "Upside (%)": "{:+.1f}%", "Analyst ($)": "${:,.2f}"},
+                                 na_rep="–"))
 
-            st.dataframe(styled_df, height=600)
+            st.dataframe(styled_df, height=600, hide_index=True)
 
 # ══════════════════════════════════════════════════════════════════════════════
 # DISCLAIMER
