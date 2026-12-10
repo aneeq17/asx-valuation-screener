@@ -182,14 +182,14 @@ def get_3yr_cagr(stock, info):
                 n   = min(len(rev)-1, 3)
                 if n<1: raise ValueError()
                 cagr = (rev.iloc[0]/rev.iloc[n])**(1/n)-1
-                return max(0.02,min(abs(cagr),0.25)),n
+                return max(-0.05,min(cagr,0.25)),n
         raise ValueError()
     except:
         fb = info.get("revenueGrowth") or info.get("earningsGrowth") or 0.05
         try:
             if np.isnan(fb): fb=0.05
         except: fb=0.05
-        return max(0.02,min(abs(fb),0.20)),1
+        return max(-0.05,min(fb,0.20)),1
 
 def valuation_dcf(stock, info):
     fcf = get_fcf(stock)
@@ -308,7 +308,9 @@ def value_stock_cached(ticker_symbol, rf_rate, erp, terminal_g):
 
         valuations,method_details = [],[]
 
-        if ticker_symbol in FINANCIALS:
+        is_financial = (ticker_symbol in FINANCIALS or
+                        "financial" in (info.get("sector") or "").lower())
+        if is_financial:
             fv,det = valuation_pb(ticker_symbol,stock,info)
             if fv: valuations.append((fv,1.0)); method_details.append(("P/B",fv,det))
         else:
@@ -378,7 +380,7 @@ ASX_TICKERS = [
     "WES.AX","WOW.AX","COL.AX","JBH.AX",
     "QAN.AX","CSL.AX","REA.AX","SEK.AX",
     "TLS.AX","ORG.AX","AMC.AX","AGL.AX","ALL.AX",
-    "WDS.AX","STO.AX","NST.AX","NCM.AX","EVN.AX"
+    "WDS.AX","STO.AX","NST.AX","EVN.AX"
 ]
 
 # ══════════════════════════════════════════════════════════════════════════════
