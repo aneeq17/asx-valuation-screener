@@ -337,8 +337,8 @@ def get_info(stock, ticker_symbol):
             h = stock.history(period="1y", auto_adjust=False)
             if not h.empty:
                 info["currentPrice"]     = float(h["Close"].iloc[-1])
-                info["fiftyTwoWeekHigh"] = float(h["High"].max())
-                info["fiftyTwoWeekLow"]  = float(h["Low"].min())
+                info["fiftyTwoWeekHigh"] = float(h["Close"].max())
+                info["fiftyTwoWeekLow"]  = float(h["Close"].min())
         except Exception: pass
     try: fin = stock.financials
     except Exception: fin = pd.DataFrame()
@@ -763,14 +763,21 @@ if mode == "Single Stock":
         end = datetime.datetime.today()
         start = end - datetime.timedelta(days=365)
         hist = yf.Ticker(r["ticker"]).history(period="1y", auto_adjust=False)
+        if hist.empty:
+            hist = yf.download(r["ticker"], period="1y", progress=False,
+                               auto_adjust=False)
         if not hist.empty:
-            chart_df = hist[["Close"]].rename(columns={"Close":"Price ($)"})
-            chart_df.index = pd.to_datetime(chart_df.index).tz_localize(None)
-            st.line_chart(chart_df)
+            close = hist["Close"]
+            if isinstance(close, pd.DataFrame): close = close.iloc[:,0]
+            chart_df = pd.DataFrame({
+                "Date": pd.to_datetime(close.index).tz_localize(None),
+                "Price ($)": close.astype(float).values})
+            st.line_chart(chart_df, x="Date", y="Price ($)")
         else:
             st.info("Price history unavailable")
     except Exception as e:
-        st.info("Price history unavailable")
+        print(f"Price chart error for {r['ticker']}: {e!r}")
+        st.info(f"Price history unavailable ({type(e).__name__})")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # FULL SCREENER MODE
