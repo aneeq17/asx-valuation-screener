@@ -753,7 +753,7 @@ if mode == "Single Stock":
 
         styled = df_sens.style.map(colour_cell).format(
             lambda x: f"${x:,.2f}" if isinstance(x,(int,float)) else x)
-        st.dataframe(styled, use_container_width=True)
+        st.dataframe(styled, width="stretch")
 
     # ── Price chart ───────────────────────────────────────────────────────────
     st.markdown("<p class='section-header'>12-Month Price History</p>",
@@ -777,10 +777,7 @@ if mode == "Single Stock":
             st.info("Price history unavailable")
     except Exception as e:
         print(f"Price chart error for {r['ticker']}: {e!r}")
-        import traceback
-        tb = traceback.format_exc().strip().splitlines()
-        st.info(f"Price history unavailable ({type(e).__name__}: {e})")
-        st.caption(" | ".join(tb[-4:]))
+        st.info("Price history unavailable right now")
 
 # ══════════════════════════════════════════════════════════════════════════════
 # FULL SCREENER MODE
